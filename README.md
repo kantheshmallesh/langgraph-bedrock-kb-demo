@@ -1,0 +1,1 @@
+##Test Bedrock core agents behavior
