@@ -1,14 +1,15 @@
-from __future__ import annotations
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from dotenv import load_dotenv
 from core.graph import build_graph
 from core.state import GraphState, Message
+from memory.ddb import ensure_table, get_messages, put_messages
 
 load_dotenv()
-app = FastAPI(title="LangGraph x Bedrock KB Demo")
+app = FastAPI(title="Agent Core RAG Demo")
 graph = build_graph()
+ensure_table()
 
 class ChatInput(BaseModel):
     tenant_id: str
@@ -19,19 +20,12 @@ class ChatInput(BaseModel):
 async def chat(payload: ChatInput, x_session_id: Optional[str] = Header(default=None, convert_underscores=False)):
     if not x_session_id:
         raise HTTPException(status_code=400, detail="X-Session-Id header is required")
-    state = GraphState(
-        tenant_id=payload.tenant_id,
-        user_id=payload.user_id,
-        session_id=x_session_id,
-        messages=[Message(role="user", content=payload.message)]
-    )
+    history = get_messages(payload.tenant_id, payload.user_id, x_session_id, limit=6)
+    msgs = [Message(role=m["role"], content=m["content"]) for m in history]
+    msgs.append(Message(role="user", content=payload.message))
+    state = GraphState(tenant_id=payload.tenant_id, user_id=payload.user_id, session_id=x_session_id, messages=msgs)
     final_state = graph.invoke(state)
-    return {
-        "session_id": x_session_id,
-        "answer": [m.content for m in final_state.messages if m.role=="assistant"][-1],
-        "kb_refs": final_state.kb_refs,
-        "records": final_state.records,
-        "push_result": final_state.push_result,
-        "retry_count": final_state.retry_count,
-        "done": final_state.done,
-    }
+    messages_to_save = [{"role": m.role, "content": m.content} for m in final_state.messages]
+    put_messages(payload.tenant_id, payload.user_id, x_session_id, messages_to_save[-12:])
+    answer = [m.content for m in final_state.messages if m.role=="assistant"]
+    return {"session_id": x_session_id, "answer": (answer[-1] if answer else None), "kb_refs": final_state.kb_refs, "done": final_state.done}

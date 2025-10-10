@@ -1,17 +1,11 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
 .venv/
 .env
-
-# OS/editor
+__pycache__/
+*.py[cod]
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-
-# Build artifacts
 dist/
 build/
 *.log
